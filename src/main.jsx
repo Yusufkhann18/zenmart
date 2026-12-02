@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CATALOG_CURRENCY } from '../shared/currency.js';
 import Commerce from './Commerce.jsx';
@@ -15,6 +15,8 @@ const navigation = [
 const collections = [
   ['Deal of the Day', 'deals'], ['Hot Deals', 'sale'], ['Best Sellers', 'popular'], ['New Arrivals', 'newest'],
 ];
+
+const cartStorageKey = 'zenmart.cart';
 
 function readStorage(key, fallback) {
   try {
@@ -170,7 +172,7 @@ function Footer() {
 
 function App() {
   const [location, setLocation] = useState(initialLocation);
-  const [cart, setCart] = useStoredState('zenmart.cart', {}, normalizeCart);
+  const [cart, setCart] = useStoredState(cartStorageKey, {}, normalizeCart);
   const [saved, setSaved] = useStoredState('zenmart.saved', [], normalizeSaved);
   const [member, setMember] = useState(null);
   const [memberReady, setMemberReady] = useState(false);
@@ -179,6 +181,7 @@ function App() {
   const [catalogError, setCatalogError] = useState('');
   const [notice, setNotice] = useState('');
   const [route, queryString] = location.split('?');
+  const latestCatalogRequest = useRef(null);
   const query = new URLSearchParams(queryString);
 
   function navigate(destination) {
@@ -219,15 +222,20 @@ function App() {
     };
   }, []);
 
-  const loadProducts = useCallback(async () => {
-    try {
-      const result = await api('/api/products');
+  const loadProducts = useCallback(() => {
+    const request = api('/api/products').then((result) => {
+      if (latestCatalogRequest.current !== request) return latestCatalogRequest.current;
       setProducts(result.products);
       setCatalogError('');
       setCatalogReady(true);
-    } catch (error) {
+      return true;
+    }, (error) => {
+      if (latestCatalogRequest.current !== request) return latestCatalogRequest.current;
       setCatalogError(error.message);
-    }
+      return false;
+    });
+    latestCatalogRequest.current = request;
+    return request;
   }, []);
 
   useEffect(() => {
@@ -285,6 +293,18 @@ function App() {
     setSaved((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   }
 
+  function clearCartAfterOrder() {
+    setCart({});
+    loadProducts();
+    try {
+      // Clear persistent cart data before checkout releases its retry key.
+      localStorage.setItem(cartStorageKey, '{}');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const storeProps = { products, catalogReady, catalogError, loadProducts, saved, addToCart, toggleSaved };
   let page;
   if (route === '/') page = <Home {...storeProps} />;
@@ -296,7 +316,7 @@ function App() {
   else if (route === '/contact') page = <Contact />;
   else if (['/cart', '/checkout', '/account', '/login', '/register', '/orders'].includes(route) || route.startsWith('/orders/')) {
     page = <Commerce key={location} route={route} products={products} catalogReady={catalogReady} catalogError={catalogError}
-      cart={cart} setQuantity={setQuantity} removeItem={removeItem} clearCart={() => { setCart({}); loadProducts(); }}
+      cart={cart} setQuantity={setQuantity} removeItem={removeItem} clearCart={clearCartAfterOrder}
       member={member} memberReady={memberReady} setMember={setMember} navigate={navigate} refreshProducts={loadProducts} />;
   } else {
     page = <div className="container empty-page"><h1>Page not found</h1><a className="button" href="/shop">Continue shopping</a></div>;
