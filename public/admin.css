@@ -78,6 +78,11 @@ p { margin: 0; }
 .admin-table .admin-button { min-height: 31px; padding: 4px 10px; font-size: 13px; }
 .admin-list-footer { padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); color: var(--muted); }
 .admin-empty { padding: 24px 18px; color: var(--muted); }
+.admin-contact-entry { padding: 16px 18px; overflow-wrap: anywhere; }
+.admin-contact-entry + .admin-contact-entry { border-top: 1px solid var(--border); }
+.admin-contact-entry h2 { margin: 0; }
+.admin-contact-sender { margin: 4px 0 10px; color: var(--muted); }
+.admin-contact-message { margin: 0; white-space: pre-wrap; }
 .admin-status { display: inline-block; padding: 3px 10px; border-radius: 14px; color: #394862; background: #eef1f7; font-size: 13px; font-weight: 550; white-space: nowrap; }
 .admin-status:is([data-status="ACTIVE"], [data-status="FINISH"]) { color: #215e36; background: #e4f5ea; }
 .admin-status:is([data-status="PAUSED"], [data-status="PAUSE"], [data-status="BLOCK"]) { color: #6a480a; background: #fff0cf; }

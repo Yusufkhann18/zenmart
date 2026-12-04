@@ -5,6 +5,7 @@ import Commerce from './Commerce.jsx';
 import { Icon } from './icons.jsx';
 import { api, money } from './api.js';
 import { About, Catalog, Contact, Detail, Home, Saved, categories, shopURL } from './Storefront.jsx';
+import { getWishlistProducts } from './wishlist.js';
 import './styles.css';
 
 const initialLocation = () => window.location.pathname + window.location.search;
@@ -48,7 +49,7 @@ function normalizeSaved(value) {
   return Array.isArray(value) ? [...new Set(value.filter((id) => typeof id === 'string'))] : [];
 }
 
-function Header({ route, query, navigate, member, products, cart, saved }) {
+function Header({ route, query, navigate, member, products, cart, wishlistCount }) {
   const [search, setSearch] = useState(query.get('q') || '');
   const [category, setCategory] = useState(query.get('category') || '');
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -97,8 +98,8 @@ function Header({ route, query, navigate, member, products, cart, saved }) {
             <button aria-label="Search" type="submit"><Icon name="search" size={22} /></button>
           </form>
           <div className="header-actions">
-            <a className="header-action" href="/wishlist" aria-label={`Wishlist, ${saved.length} saved items`}>
-              <div className="action-icon"><Icon name="heart" size={22} /></div>
+            <a className="header-action" href="/wishlist" aria-label={`Wishlist, ${wishlistCount} saved items`}>
+              <div className="action-icon"><Icon name="heart" size={22} /><b aria-hidden="true">{wishlistCount}</b></div>
               <span><small>Wishlist</small><strong>My Items</strong></span>
             </a>
             <a className="header-action" href="/account" aria-label={member ? 'My account' : 'Sign in'}>
@@ -181,6 +182,7 @@ function App() {
   const [catalogError, setCatalogError] = useState('');
   const [notice, setNotice] = useState('');
   const [route, queryString] = location.split('?');
+  const previousRoute = useRef(route);
   const latestCatalogRequest = useRef(null);
   const query = new URLSearchParams(queryString);
 
@@ -245,6 +247,20 @@ function App() {
   }, [loadProducts]);
 
   useEffect(() => {
+    if (route === '/wishlist' && previousRoute.current !== route) loadProducts();
+    previousRoute.current = route;
+  }, [loadProducts, route]);
+
+  useEffect(() => {
+    if (!saved.length) return;
+    const refreshVisibleCatalog = () => {
+      if (!document.hidden) loadProducts();
+    };
+    document.addEventListener('visibilitychange', refreshVisibleCatalog);
+    return () => document.removeEventListener('visibilitychange', refreshVisibleCatalog);
+  }, [loadProducts, saved.length]);
+
+  useEffect(() => {
     const id = window.location.hash.slice(1);
     if (!id) return;
     const element = document.getElementById(id);
@@ -306,12 +322,13 @@ function App() {
   }
 
   const storeProps = { products, catalogReady, catalogError, loadProducts, saved, addToCart, toggleSaved };
+  const wishlistProducts = getWishlistProducts(products, saved);
   let page;
   if (route === '/') page = <Home {...storeProps} />;
   else if (route === '/shop') page = <Catalog {...storeProps} query={query} navigate={navigate} />;
   else if (route.startsWith('/product/')) {
     page = <Detail key={route} {...storeProps} id={route.slice('/product/'.length)} />;
-  } else if (route === '/wishlist') page = <Saved {...storeProps} />;
+  } else if (route === '/wishlist') page = <Saved {...storeProps} products={wishlistProducts} />;
   else if (route === '/about') page = <About />;
   else if (route === '/contact') page = <Contact />;
   else if (['/cart', '/checkout', '/account', '/login', '/register', '/orders'].includes(route) || route.startsWith('/orders/')) {
@@ -324,7 +341,7 @@ function App() {
 
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <Header route={route} query={query} navigate={navigate} member={member} products={products} cart={cart} saved={saved} />
+    <Header route={route} query={query} navigate={navigate} member={member} products={products} cart={cart} wishlistCount={wishlistProducts.length} />
     <main id="main-content" tabIndex={-1}>{page}</main>
     <Footer />
     {notice && <div role="status" className="toast"><Icon name="check" size={20} /><span>{notice}</span><a href="/cart">View cart</a>
