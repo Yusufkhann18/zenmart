@@ -20,6 +20,16 @@ npm run build
 npm start
 ```
 
+## Testlar va CI
+
+Avtomatik testlarni ishga tushirish:
+
+```sh
+npm test
+```
+
+GitHub Actions har bir push va pull request’da `npm ci`, testlar hamda `npm run build` buyruqlarini Node.js 24 bilan bajaradi. Natijani GitHub repozitoriyidagi **Actions** bo‘limida ko‘rasiz.
+
 ## Buyurtma oqimi
 
 Katalogda qidirish, toifalar va brendlar bo‘yicha saralash, mahsulot tavsifi va rasmlari, sevimlilar hamda savat mavjud. Savat va sevimlilar brauzerda saqlanadi. Xaridni rasmiylashtirish uchun hisob oching yoki kiring.
