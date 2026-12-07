@@ -6,17 +6,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleAdmin } from '../../lib/admin.mjs';
 import { handleApi } from '../../lib/api.mjs';
+import { resetRateLimits } from '../../lib/rate-limit.mjs';
 
-export async function startTestStore(test) {
+const buyerPassword = 'Zenmart buyer fixture password';
+
+// `environment` overrides the defaults, for example { ZENMART_RATE_LIMIT: 'on' } to test the request limits.
+// Request limits are off by default so fixtures can sign in and place many orders from one address.
+export async function startTestStore(test, { environment = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'zenmart-test-'));
   const admin = { email: 'admin@zenmart.test', password: 'Zenmart fixture password' };
   const settings = {
     MONGODB_URI: undefined,
+    NODE_ENV: undefined,
     ZENMART_ADMIN_EMAIL: admin.email,
     ZENMART_ADMIN_PASSWORD: admin.password,
     ZENMART_DATA_FILE: join(directory, 'store.json'),
     ZENMART_PRODUCT_UPLOAD_DIR: join(directory, 'uploads'),
+    ZENMART_RATE_LIMIT: 'off',
     ZENMART_SECURE_COOKIES: undefined,
+    ZENMART_SEED_DEMO: undefined,
+    ZENMART_TRUST_PROXY: undefined,
+    ...environment,
   };
   const previous = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
   const updateEnvironment = (values) => {
@@ -26,6 +36,7 @@ export async function startTestStore(test) {
     }
   };
   updateEnvironment(settings);
+  resetRateLimits();
 
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
@@ -40,6 +51,7 @@ export async function startTestStore(test) {
       });
     } finally {
       updateEnvironment(previous);
+      resetRateLimits();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -71,8 +83,13 @@ export async function startTestStore(test) {
     request,
     openAdmin: () => openSession('/api/login', admin, 200),
     openBuyer: (email = 'buyer@zenmart.test') => openSession('/api/signup', {
-      name: 'Checkout Fixture', email, password: 'Zenmart buyer fixture password',
+      name: 'Checkout Fixture', email, password: buyerPassword,
     }, 201),
+    // A second, independent session for a buyer that already signed up.
+    signInBuyer: (email = 'buyer@zenmart.test') => openSession('/api/login', { email, password: buyerPassword }, 200),
+    buyerPassword,
+    directory,
+    admin,
     async createProduct(cookie, overrides = {}) {
       const response = await request('/api/admin/products', {
         method: 'POST', cookie,
