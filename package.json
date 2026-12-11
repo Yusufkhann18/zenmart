@@ -13,7 +13,8 @@
     "test": "node --test",
     "backup": "node scripts/backup.mjs create",
     "backup:verify": "node scripts/backup.mjs verify",
-    "restore": "node scripts/backup.mjs restore"
+    "restore": "node scripts/backup.mjs restore",
+    "drill": "node scripts/drill.mjs"
   },
   "dependencies": {
     "mongodb": "6.22.0",
