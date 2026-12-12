@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FREE_SHIPPING_THRESHOLD, shippingFor } from '../shared/currency.js';
 import { api, money } from './api.js';
+import { beginCheckoutAttempt, forgetCheckoutAttempt, readCheckoutAttempt } from './checkout-attempt.js';
 import './commerce.css';
 
 const orderStatuses = {
@@ -211,57 +212,90 @@ function AuthForm({ setMember, onSuccess, initialMode = 'login', page = false, a
   );
 }
 
-function Checkout({ cart, products, member, setMember, clearCart, navigate, refreshProducts }) {
+function Checkout({ cart, products, catalogReady, catalogError, member, setMember, clearCart, navigate, refreshProducts }) {
   const [items, unavailable] = resolveCart(cart, products);
   const subtotal = sumItems(items);
   const shipping = shippingFor(subtotal);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [needsPriceRefresh, setNeedsPriceRefresh] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(() => readCheckoutAttempt(member?.id));
+  const [previousShipping, setPreviousShipping] = useState(() => retryAttempt?.body.shipping);
   const pending = useRef(false);
-  const lastSubmission = useRef(null);
   const canOrder = items.length > 0 && unavailable.length === 0 && items.every(({ quantity, product }) => quantity <= product.stock);
 
-  async function submit(event) {
-    event.preventDefault();
-    if (pending.current || !canOrder) return;
-    const { firstName, lastName, ...address } = Object.fromEntries(new FormData(event.currentTarget));
-    const body = {
-      items: items.map(({ product, quantity }) => ({ id: product.id, quantity })),
-      shipping: { name: `${firstName} ${lastName}`.trim(), ...address },
-      paymentMethod: 'delivery',
-    };
-    const signature = JSON.stringify(body);
-    if (lastSubmission.current?.signature !== signature) {
-      const key = crypto.getRandomValues(new Uint32Array(4)).join('-');
-      lastSubmission.current = { signature, key };
-    }
+  async function refreshPrices() {
+    setNeedsPriceRefresh(true);
+    if (await refreshProducts()) setNeedsPriceRefresh(false);
+  }
+
+  async function sendAttempt(attempt) {
+    if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError('');
     try {
       const { order } = await api('/api/orders', {
         method: 'POST',
-        headers: { 'Idempotency-Key': lastSubmission.current.key },
-        body,
+        headers: { 'Idempotency-Key': attempt.key },
+        body: attempt.body,
       });
-      clearCart();
+      if (clearCart()) forgetCheckoutAttempt(member.id);
       navigate(`/orders/${order.id}`);
     } catch (failure) {
-      if (failure.status === 401) setMember(null);
-      else setError(failure.message);
-      if (failure.status === 409) refreshProducts?.();
+      if ([400, 409, 413, 415].includes(failure.status)) {
+        forgetCheckoutAttempt(member.id);
+        setRetryAttempt(null);
+        setPreviousShipping(attempt.body.shipping);
+        setError(failure.message);
+        if (failure.code === 'PRICE_CHANGED') await refreshPrices();
+        else if (failure.status === 409) await refreshProducts();
+      } else if (failure.status === 401 || failure.status === 403) {
+        setMember(null);
+      } else {
+        setRetryAttempt(attempt);
+        setError('We could not confirm the order. Retry the same order below.');
+      }
     } finally {
       pending.current = false;
       setBusy(false);
     }
   }
 
+  function submit(event) {
+    event.preventDefault();
+    if (pending.current || !canOrder || needsPriceRefresh) return;
+    const { firstName, lastName, ...address } = Object.fromEntries(new FormData(event.currentTarget));
+    const body = {
+      items: items.map(({ product, quantity }) => ({ id: product.id, quantity, expectedUnitPrice: product.price })),
+      expectedTotal: subtotal + shipping,
+      shipping: { name: `${firstName} ${lastName}`.trim(), ...address },
+      paymentMethod: 'delivery',
+    };
+    let attempt;
+    try {
+      attempt = beginCheckoutAttempt(member.id, body);
+    } catch {
+      setError('Enable browser storage to place this order safely.');
+      return;
+    }
+    sendAttempt(attempt);
+  }
+
   let contents;
-  if (items.length === 0 && unavailable.length === 0) contents = <Empty title="Your cart is empty" message="Add a product before checking out." navigate={navigate} />;
-  else if (!canOrder) contents = <div><Notice error>Some items are unavailable. Update your cart before checking out.</Notice><Link className="commerce-button" href="/cart" navigate={navigate}>Back to cart</Link></div>;
+  if (retryAttempt) {
+    contents = <section className="commerce-box commerce-form">
+      <h2>Confirm your previous order</h2>
+      <p>Check whether your order for {money(retryAttempt.body.expectedTotal)} went through. Retrying uses the same order attempt.</p>
+      <Notice error>{error}</Notice>
+      <button type="button" className="commerce-button" disabled={busy} onClick={() => sendAttempt(retryAttempt)}>{busy ? 'Checking order…' : 'Retry same order'}</button>
+    </section>;
+  } else if (!catalogReady) contents = catalogError ? <LoadError message={catalogError} retry={refreshProducts} /> : <Notice>Loading your cart…</Notice>;
+  else if (items.length === 0 && unavailable.length === 0) contents = <Empty title="Your cart is empty" message="Add a product before checking out." navigate={navigate} />;
+  else if (!canOrder) contents = <div><Notice error>{error || 'Some items are unavailable. Update your cart before checking out.'}</Notice><Link className="commerce-button" href="/cart" navigate={navigate}>Back to cart</Link></div>;
   else if (!member) contents = <><p className="commerce-auth-intro">Sign in to complete your order.</p><AuthForm setMember={setMember} /></>;
   else {
-    const fullName = (member.name ?? '').trim().split(/\s+/);
+    const fullName = (previousShipping?.name ?? member.name ?? '').trim().split(/\s+/);
     contents = (
       <div className="commerce-columns">
         <section className="commerce-billing">
@@ -269,14 +303,14 @@ function Checkout({ cart, products, member, setMember, clearCart, navigate, refr
           <form id="commerce-checkout" className="commerce-form commerce-form-grid" onSubmit={submit}>
             <Field name="firstName" title="First name" defaultValue={fullName[0]} autoComplete="given-name" maxLength={49} required />
             <Field name="lastName" title="Last name" defaultValue={fullName.slice(1).join(' ')} autoComplete="family-name" maxLength={50} />
-            <Field name="country" title="Country / Region" autoComplete="country-name" maxLength={80} required space />
-            <Field name="address" title="Street address" autoComplete="street-address" maxLength={180} required space />
-            <Field name="city" title="Town / City" autoComplete="address-level2" maxLength={80} required space />
-            <Field name="postalCode" title="ZIP code" autoComplete="postal-code" maxLength={16} required space />
-            <Field name="phone" title="Phone" type="tel" autoComplete="tel" maxLength={32} required />
-            <Field name="email" title="Email address" type="email" defaultValue={member.email} autoComplete="email" maxLength={254} required />
+            <Field name="country" title="Country / Region" defaultValue={previousShipping?.country} autoComplete="country-name" maxLength={80} required space />
+            <Field name="address" title="Street address" defaultValue={previousShipping?.address} autoComplete="street-address" maxLength={180} required space />
+            <Field name="city" title="Town / City" defaultValue={previousShipping?.city} autoComplete="address-level2" maxLength={80} required space />
+            <Field name="postalCode" title="ZIP code" defaultValue={previousShipping?.postalCode} autoComplete="postal-code" maxLength={16} required space />
+            <Field name="phone" title="Phone" type="tel" defaultValue={previousShipping?.phone} autoComplete="tel" maxLength={32} required />
+            <Field name="email" title="Email address" type="email" defaultValue={previousShipping?.email ?? member.email} autoComplete="email" maxLength={254} required />
             <h2 className="commerce-shipping-title commerce-field-wide">Shipping Details</h2>
-            <Field name="notes" title="Order notes" placeholder="Notes about your order, e.g. delivery instructions" maxLength={400} rows={4} multiline space />
+            <Field name="notes" title="Order notes" defaultValue={previousShipping?.notes} placeholder="Notes about your order, e.g. delivery instructions" maxLength={400} rows={4} multiline space />
           </form>
         </section>
         <aside className="commerce-box commerce-totals">
@@ -291,7 +325,9 @@ function Checkout({ cart, products, member, setMember, clearCart, navigate, refr
           </dl>
           <p className="commerce-payment"><SymbolIcon name="lock" /> Pay on delivery</p>
           <Notice error>{error}</Notice>
-          <button type="submit" form="commerce-checkout" className="commerce-button" disabled={busy}>{busy ? 'Placing order…' : 'Place Order'}</button>
+          {needsPriceRefresh && !busy
+            ? <button type="button" className="commerce-button" onClick={async () => { setBusy(true); await refreshPrices(); setBusy(false); }}>Refresh prices</button>
+            : <button type="submit" form="commerce-checkout" className="commerce-button" disabled={busy || needsPriceRefresh}>{busy ? 'Checking order…' : 'Place Order'}</button>}
         </aside>
       </div>
     );
@@ -539,15 +575,15 @@ function Orders({ member, setMember, navigate, id, refreshProducts }) {
 
 export default function Commerce({ route, catalogReady = true, catalogError, memberReady = true, ...props }) {
   const { navigate, member, refreshProducts } = props;
-  if ((route === '/cart' || route === '/checkout') && !catalogReady) {
-    return <Page title={route === '/cart' ? 'Shopping Cart' : 'Checkout'} navigate={navigate} className="commerce-purchase">{catalogError ? <LoadError message={typeof catalogError === 'string' ? catalogError : 'The catalog could not be loaded.'} retry={refreshProducts} /> : <Notice>Loading your cart…</Notice>}</Page>;
+  if (route === '/cart' && !catalogReady) {
+    return <Page title="Shopping Cart" navigate={navigate} className="commerce-purchase">{catalogError ? <LoadError message={catalogError} retry={refreshProducts} /> : <Notice>Loading your cart…</Notice>}</Page>;
   }
   if (route !== '/cart' && !memberReady) {
     return <div className="commerce"><Notice>Loading your account…</Notice></div>;
   }
   const pageKey = `${route}:${member?.id ?? 'guest'}`;
   if (route === '/cart') return <Cart {...props} />;
-  if (route === '/checkout') return <Checkout key={pageKey} {...props} />;
+  if (route === '/checkout') return <Checkout key={pageKey} catalogReady={catalogReady} catalogError={catalogError} {...props} />;
   if (route === '/orders' || route.startsWith('/orders/')) return <Orders key={pageKey} id={route.split('/')[2]} {...props} />;
   return <Account key={pageKey} route={route} {...props} />;
 }

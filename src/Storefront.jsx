@@ -381,11 +381,10 @@ export function Detail({ id, products, ...actions }) {
 }
 
 export function Saved({ products, ...actions }) {
-  const available = products.filter((item) => actions.saved.includes(item.id));
   return <div className="container saved-page"><Breadcrumb items={[[ 'Wishlist' ]]} /><h1>My Wishlist</h1>
     <CatalogNotice {...actions} />
-    {actions.catalogReady && (available.length
-      ? <ProductGrid items={available} {...actions} />
+    {actions.catalogReady && (products.length
+      ? <ProductGrid items={products} {...actions} />
       : <div className="empty-state"><Icon name="heart" size={44} /><h2>Your wishlist is empty</h2>
         <a href="/shop" className="button">Browse Shop</a></div>)}
   </div>;

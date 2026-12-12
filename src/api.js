@@ -17,6 +17,7 @@ export async function api(path, options = {}) {
   if (!response.ok || result === null) {
     const error = new Error(result?.message ?? result?.error ?? 'The request could not be completed. Please try again.');
     error.status = response.status;
+    error.code = result?.code;
     throw error;
   }
   return result;
