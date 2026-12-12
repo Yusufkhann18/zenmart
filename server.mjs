@@ -2,20 +2,16 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
-import { loadEnvFile } from 'node:process';
-import { fileURLToPath } from 'node:url';
 import { handleAdmin } from './lib/admin.mjs';
 import { handleApi } from './lib/api.mjs';
-import { closeStore, initializeStore } from './lib/store.mjs';
+import { productionProblems } from './lib/config.mjs';
+import { loadDotEnv, projectRoot as root } from './lib/env.mjs';
+import { logError, logWarning } from './lib/log.mjs';
+import { closeStore, hasAdministrator, initializeStore } from './lib/store.mjs';
 
 const isDevelopment = process.argv.includes('--dev');
-const root = fileURLToPath(new URL('./', import.meta.url));
 const distribution = resolve(root, 'dist');
-try {
-  loadEnvFile(resolve(root, '.env'));
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-}
+loadDotEnv();
 
 let storage;
 try {
@@ -25,6 +21,27 @@ try {
     ? 'Zenmart could not open MongoDB. Check MONGODB_URI, MONGODB_DB and access to the database.'
     : 'Zenmart could not open its local data file.');
   process.exit(1);
+}
+
+// A public shop refuses to start with settings that would leak sessions, share one limit across all visitors,
+// or leave the administrator account without a strong password.
+const { errors, warnings } = productionProblems({ storage, hasAdministrator: await hasAdministrator() });
+for (const warning of warnings) logWarning('configuration', { message: warning });
+if (errors.length) {
+  for (const message of errors) logError('configuration', new Error(message));
+  await closeStore();
+  process.exit(1);
+}
+if (process.env.NODE_ENV === 'production') {
+  // Let the platform restart the process, with the cause in the log.
+  process.on('uncaughtException', (error) => {
+    logError('uncaught-exception', error);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    logError('unhandled-rejection', reason);
+    process.exit(1);
+  });
 }
 
 const mime = new Map([
@@ -57,7 +74,7 @@ const server = createServer(async (request, response) => {
       sendStatus(response, 400, 'Invalid path');
       return;
     }
-    console.error(error);
+    logError('request-failed', error, { method: request.method, path: request.url?.split('?')[0] });
     sendStatus(response, 500, 'Something went wrong');
   }
 });
