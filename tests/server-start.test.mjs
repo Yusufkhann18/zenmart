@@ -89,3 +89,13 @@ test('outside production the server starts with the demo catalog and no checks',
   const products = await fetch(new URL('/api/products', address));
   assert.equal((await products.json()).products.length, 40);
 });
+
+test('a production server that still sells demo products starts, and logs a warning about them', { timeout: 30_000 }, async (context) => {
+  const { address, output } = await startServer(context, { ZENMART_SEED_DEMO: '1' });
+  assert.ok(address, `the server did not start: ${output.stderr}`);
+  const products = await fetch(new URL('/api/products', address));
+  assert.equal((await products.json()).products.length, 40);
+  const warnings = output.stderr.split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    .filter(({ event }) => event === 'configuration').map(({ message }) => message);
+  assert.ok(warnings.some((message) => /^40 demo products are on sale/.test(message)), warnings.join(' | '));
+});

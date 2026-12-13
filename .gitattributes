@@ -1,0 +1,6 @@
+# Windows batch files keep Windows line endings and shell scripts keep Unix ones, on every computer,
+# so a launcher or a deploy file never breaks because of how Git checked it out.
+*.cmd text eol=crlf
+*.sh text eol=lf
+Dockerfile text eol=lf
+deploy/Caddyfile text eol=lf

@@ -14,7 +14,9 @@
     "backup": "node scripts/backup.mjs create",
     "backup:verify": "node scripts/backup.mjs verify",
     "restore": "node scripts/backup.mjs restore",
-    "drill": "node scripts/drill.mjs"
+    "drill": "node scripts/drill.mjs",
+    "mongo:start": "node scripts/local-mongo.mjs start",
+    "admin:password": "node scripts/admin.mjs"
   },
   "dependencies": {
     "mongodb": "6.22.0",
