@@ -1,0 +1,20 @@
+# Caddy gets a free HTTPS certificate for this address by itself, renews it, and sends plain http to https.
+# Ports 80 and 443 must be open on the server, and the address must already point at it.
+{$ZENMART_DOMAIN} {
+	encode zstd gzip
+
+	# Five product images of 5 MiB each plus the form fields fit in 30 MB.
+	request_body {
+		max_size 30MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Caddy sets X-Forwarded-For itself, which is what ZENMART_TRUST_PROXY=1 expects.
+	reverse_proxy app:5173
+}

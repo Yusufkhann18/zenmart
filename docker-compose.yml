@@ -1,0 +1,83 @@
+# Zenmart on one server: the shop, its MongoDB, and Caddy, which gets and renews the HTTPS certificate by itself.
+# Setup, first start, updates and backups: docs/go-live.uz.md (section 7). Settings come from the ".env" file next to this
+# one (start from deploy/production.env.example).
+name: zenmart
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  app:
+    build: .
+    image: zenmart:latest
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "5173"
+      # Caddy is the one proxy in front of the shop, and it serves HTTPS only.
+      ZENMART_SECURE_COOKIES: "1"
+      ZENMART_TRUST_PROXY: "1"
+      MONGODB_URI: mongodb://${MONGO_APP_USER:-zenmart}:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}@mongo:27017/zenmart?authSource=zenmart
+      MONGODB_DB: zenmart
+      ZENMART_ADMIN_EMAIL: ${ZENMART_ADMIN_EMAIL:-}
+      ZENMART_ADMIN_PASSWORD: ${ZENMART_ADMIN_PASSWORD:-}
+      ZENMART_PRODUCT_UPLOAD_DIR: /data/uploads/products
+    volumes:
+      - uploads:/data/uploads
+      - backups:/data/backups
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    # A small cache is plenty: the whole shop is one document.
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_USER: ${MONGO_APP_USER:-zenmart}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD in .env}
+    volumes:
+      - mongo-data:/data/db
+      - ./deploy/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    # Healthy only once the shop's own user exists, so the shop never starts before it can sign in.
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet \"mongodb://$$MONGO_APP_USER:$$MONGO_APP_PASSWORD@127.0.0.1:27017/zenmart?authSource=zenmart\" --eval \"db.runCommand({ ping: 1 })\""]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ZENMART_DOMAIN: ${ZENMART_DOMAIN:?Set ZENMART_DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  uploads:
+  backups:
+  mongo-data:
+  caddy-data:
+  caddy-config:

@@ -1,10 +1,12 @@
-// A small in-memory stand-in for the parts of the MongoDB driver that Zenmart uses: one collection, findOne with a
-// projection, and updateOne with a revision filter, $set, $inc, $setOnInsert and upsert. It lets the tests exercise
+// A small in-memory stand-in for the parts of the MongoDB driver that Zenmart uses: collections, findOne with a
+// projection, updateOne with a revision filter, $set, $inc, $setOnInsert and upsert, and drop. It lets the tests exercise
 // the store's own MongoDB logic (seeding, revision checks and retries, restore) without a database server.
 // A few milliseconds, like a real round trip, so concurrent requests overlap between their read and their write.
 const networkDelay = () => new Promise((resolve) => setTimeout(resolve, 3));
 
-export function createFakeMongo() {
+// `onWrite({ database, collection, document })` runs after every stored change and may alter the stored document,
+// to prove that a check notices damaged data.
+export function createFakeMongo({ onWrite } = {}) {
   const databases = new Map();
   const state = { connections: 0, closed: 0, updates: 0, conflicts: 0, reachable: true, connectOptions: [] };
   let barrier = null;
@@ -17,8 +19,13 @@ export function createFakeMongo() {
   };
 
   class Collection {
-    constructor(documents) {
-      this.documents = documents;
+    constructor(database, name) {
+      this.database = database;
+      this.name = name;
+    }
+
+    get documents() {
+      return collectionOf(this.database, this.name);
     }
 
     async findOne(filter, options = {}) {
@@ -46,6 +53,7 @@ export function createFakeMongo() {
       if (!found) {
         if (!options.upsert) return { matchedCount: 0 };
         this.documents.set(filter._id, { _id: filter._id, ...structuredClone(update.$setOnInsert ?? {}) });
+        onWrite?.({ database: this.database, collection: this.name, document: this.documents.get(filter._id) });
         return { matchedCount: 0, upsertedCount: 1 };
       }
       if (filter.revision !== undefined && found.revision !== filter.revision) {
@@ -55,7 +63,18 @@ export function createFakeMongo() {
       Object.assign(found, structuredClone(update.$set ?? {}));
       for (const [key, amount] of Object.entries(update.$inc ?? {})) found[key] += amount;
       state.updates += 1;
+      onWrite?.({ database: this.database, collection: this.name, document: found });
       return { matchedCount: 1 };
+    }
+
+    async drop() {
+      await networkDelay();
+      const collections = databases.get(this.database);
+      if (!collections?.has(this.name)) {
+        throw Object.assign(new Error('ns not found'), { code: 26, codeName: 'NamespaceNotFound' });
+      }
+      collections.delete(this.name);
+      return true;
     }
   }
 
@@ -71,7 +90,7 @@ export function createFakeMongo() {
     }
 
     db(name) {
-      return { collection: (collection) => new Collection(collectionOf(name, collection)) };
+      return { collection: (collection) => new Collection(name, collection) };
     }
 
     async close() {
@@ -87,7 +106,12 @@ export function createFakeMongo() {
     holdReads: (count) => {
       barrier = { count, waiting: [] };
     },
-    // The stored state document of a database, for assertions.
-    document: (database = 'zenmart') => structuredClone(collectionOf(database, 'store').get('state')),
+    // The stored state document of a collection, for assertions.
+    document: (database = 'zenmart', collection = 'store') => {
+      const found = databases.get(database)?.get(collection)?.get('state');
+      return found && structuredClone(found);
+    },
+    // The names of the collections that exist in a database.
+    collections: (database = 'zenmart') => [...(databases.get(database)?.keys() ?? [])].sort(),
   };
 }

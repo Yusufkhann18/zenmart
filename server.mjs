@@ -7,7 +7,7 @@ import { handleApi } from './lib/api.mjs';
 import { productionProblems } from './lib/config.mjs';
 import { loadDotEnv, projectRoot as root } from './lib/env.mjs';
 import { logError, logWarning } from './lib/log.mjs';
-import { closeStore, hasAdministrator, initializeStore } from './lib/store.mjs';
+import { closeStore, countSellableDemoProducts, hasAdministrator, initializeStore } from './lib/store.mjs';
 
 const isDevelopment = process.argv.includes('--dev');
 const distribution = resolve(root, 'dist');
@@ -25,7 +25,9 @@ try {
 
 // A public shop refuses to start with settings that would leak sessions, share one limit across all visitors,
 // or leave the administrator account without a strong password.
-const { errors, warnings } = productionProblems({ storage, hasAdministrator: await hasAdministrator() });
+const { errors, warnings } = productionProblems({
+  storage, hasAdministrator: await hasAdministrator(), demoProducts: await countSellableDemoProducts(),
+});
 for (const warning of warnings) logWarning('configuration', { message: warning });
 if (errors.length) {
   for (const message of errors) logError('configuration', new Error(message));
