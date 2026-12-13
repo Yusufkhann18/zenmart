@@ -116,6 +116,14 @@ test('production warns about storage, uploads, limits, demo data and the listeni
   assert.match(check({ HOST: '127.0.0.1' }).warnings.join('\n'), /HOST=0\.0\.0\.0/);
 });
 
+test('production warns, without refusing to start, while demo products are on sale', () => {
+  assert.deepEqual(check({}, { demoProducts: 0 }), { errors: [], warnings: [] });
+  const one = check({}, { demoProducts: 1 });
+  assert.deepEqual(one.errors, []);
+  assert.match(one.warnings.join('\n'), /^1 demo product is on sale in this store\. Remove or pause them in the administration area/);
+  assert.match(check({}, { demoProducts: 40 }).warnings.join('\n'), /^40 demo products are on sale/);
+});
+
 async function catalogSize(context, environment) {
   const store = await startTestStore(context, { environment });
   const response = await store.request('/api/products');

@@ -54,11 +54,7 @@ MongoDB ishlatish uchun `.env` faylidagi `MONGODB_URI` qiymatiga ulanish manzili
 
 Ishlab chiqishda (`NODE_ENV=production` berilmagan bo‘lsa) Zenmart birinchi ulanishda mavjud `.data/store.json` ma’lumotlarini MongoDB’dagi `store` kolleksiyasiga ko‘chiradi. Bazada Zenmart ma’lumotlari allaqachon bo‘lsa, server ularni ishlatadi. Admin hisobi, mahsulotlar, buyurtmalar va aloqa xabarlari ham ko‘chadi. Production’da yangi baza har doim bo‘sh boshlanadi, shuning uchun test ma’lumotlari tasodifan o‘tmaydi. Ma’lumotni ataylab ko‘chirish uchun `npm run backup` va `npm run restore` ishlatiladi.
 
-Bu Windows papkasiga o‘rnatilgan mahalliy MongoDB’ni qayta ishga tushirish uchun loyiha papkasida quyidagi buyruqni bajaring. MongoDB ishga tushgach, boshqa terminalda `npm start` buyrug‘ini bering.
-
-```powershell
-& .\.data\mongo-runtime\mongod.exe --dbpath .\.data\mongo-db --bind_ip 127.0.0.1 --port 27017 --auth
-```
+Windows’da loyiha papkasiga o‘rnatilgan mahalliy MongoDB (`.data/mongo-runtime`) kompyuter qayta yoqilganda yoki dastur yopilganda to‘xtaydi. `start-dev.cmd` faylini ikki marta bossangiz, u MongoDB ishlamayotgan bo‘lsa uni orqa fonda ishga tushiradi va keyin `npm run dev` ni boshlaydi. Faqat MongoDB’ni ishga tushirish uchun: `npm run mongo:start`. U faqat `MONGODB_URI` shu kompyuterga ishora qilganda ishlaydi va hech qachon boshqa kompyuterdagi bazaga tegmaydi. MongoDB’ni to‘xtatish uchun Task Manager’da `mongod.exe` jarayonini yoping.
 
 `MONGODB_URI` belgilanmagan muhitda Zenmart `.data/store.json` faylidan foydalanadi. Fayl yo‘lini `ZENMART_DATA_FILE` orqali o‘zgartirish mumkin. Bitta ma’lumot fayli bilan bitta server jarayonini ishlating.
 
@@ -70,3 +66,6 @@ Haqiqiy savdoga chiqarishdan oldin [ishga tushirish yo‘riqnomasini](docs/go-li
 - Kirish, ro‘yxatdan o‘tish, aloqa va buyurtma so‘rovlari mijoz manzili bo‘yicha cheklanadi.
 - `GET /api/health` ma’lumot ombori o‘qilsa 200, aks holda 503 qaytaradi.
 - `npm run backup` bazani va yuklangan rasmlarni `backups/` papkasiga saqlaydi, `npm run backup:verify -- <papka>` uni tekshiradi va sinov tiklashini bajaradi, `npm run restore -- <papka>` tiklaydi. Zaxira papkasida mijoz ma’lumotlari bor: uni shaxsiy saqlang.
+- `npm run drill` (Windows’da `restore-drill.cmd`) zaxirani haqiqiy bazadan olib, uni alohida vaqtinchalik bazaga tiklaydi, haqiqiy serverni shu ma’lumot bilan ishga tushirib tekshiradi va hisobotni `backups/drill-<sana>.txt` ga yozadi. Haqiqiy bazani faqat o‘qiydi.
+- `npm run admin:password -- --email <admin emaili>` mavjud admin parolini almashtiradi.
+- `Dockerfile` va `docker-compose.yml` do‘kon, MongoDB va avtomatik HTTPS beruvchi Caddy’ni bitta serverda ishga tushiradi; tartib [yo‘riqnomaning 7-bo‘limida](docs/go-live.uz.md).

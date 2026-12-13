@@ -1,0 +1,15 @@
+# Nothing here goes into the image: secrets, data, backups, tools and tests stay on the developer's computer.
+.git
+.github
+.codex
+.data
+.env
+.env.*
+!.env.example
+backups
+node_modules
+dist
+docs
+tests
+*.log
+*.cmd

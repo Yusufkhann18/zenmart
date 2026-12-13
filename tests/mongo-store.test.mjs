@@ -163,3 +163,20 @@ test('a new MongoDB store takes over the local data file, except in production w
   assert.deepEqual((await production.json()).products, []);
   assert.deepEqual(fake.document('zenmart_production').data.products, []);
 });
+
+test('MONGODB_COLLECTION keeps the store in a different collection, and unsafe names are refused', async (context) => {
+  const { store, fake } = await openMongoShop(context, { environment: { MONGODB_COLLECTION: 'zenmart_other' } });
+  context.after(() => { delete process.env.MONGODB_COLLECTION; });
+
+  assert.equal((await store.request('/api/health')).status, 200);
+  assert.deepEqual(fake.collections('zenmart_fake'), ['zenmart_other']);
+  assert.equal(fake.document('zenmart_fake', 'zenmart_other').revision, 0);
+  assert.equal(fake.document('zenmart_fake', 'store'), undefined);
+
+  // A name that is not plain letters, digits, dash and underscore never reaches the database.
+  await closeStore();
+  process.env.MONGODB_COLLECTION = 'orders$.system';
+  const refused = await store.request('/api/health');
+  assert.equal(refused.status, 503);
+  assert.deepEqual(fake.collections('zenmart_fake'), ['zenmart_other']);
+});
